@@ -18,7 +18,37 @@
 - **Сегменты.** 29 активных клиентов обеспечили 47,75% оборота. Ещё 51 клиент из среднего сегмента дал почти столько же — 47,55%. Значит, средний оборот на человека в этих группах существенно различается.
 - **Тарифы.** Первая версия тарифа «Инвестор» принесла 5 825,89 ₽ комиссий. Для сравнения версий важно учитывать срок действия, ставку и число клиентов. Расходов брокера в базе нет, поэтому чистую прибыль оценить нельзя.
 
+## Архитектура аналитического слоя
+
+```mermaid
+flowchart LR
+    A["public · 30 таблиц"] --> B["core · 5 VIEW"]
+    B --> C["mart · 7 MATERIALIZED VIEW"]
+    C --> D["7 отчётов CSV"]
+    B --> E["Сделки CSV"]
+    D --> F["Tableau / Power BI"]
+    E --> F
+```
+
+[Установка](database/04_analytics.sql) · [Обновление](refresh.sql) · [Запросы к витринам](bi/reports/) · [Тесты](tests/marts.sql)
+
+В **core** находятся измерения клиентов и инструментов (dim_clients, dim_instruments), факты сделок и заявок (fact_trades, fact_orders) и обороты клиентов за 2025 год (client_activity). Эти представления читают актуальные данные. В **mart** результат сохраняется физически. Для каждой витрины создан уникальный индекс по ключу строки.
+
+| Материализованное представление | Одна строка | Период |
+|---|---|---|
+| mart.client_geography | Город, включая города без клиентов | На момент обновления |
+| mart.instrument_performance | Бумага с покупками за год по всем площадкам | Все годы с покупками |
+| mart.tariff_performance | Версия тарифа за год | Все годы со сделками |
+| mart.client_segmentation | Клиент с оборотом и сегментом | 2025 |
+| mart.monthly_performance | Календарный месяц, включая пустые | 2025 |
+| mart.order_execution | Заявка с последним известным статусом | Вся история |
+| mart.revenue_concentration | Клиент с местом в рейтинге и накопленной долей | 2025 |
+
+Годовая детализация для бумаг и тарифов позволяет точно считать уникальных покупателей и клиентов за год. Для помесячных разрезов используйте core.fact_trades. При расширении периода обновите календарь, период клиентской активности, метки года, фильтры отчётов и контрольные значения тестов.
+
 ## Семь аналитических запросов
+
+Исходные SELECT в analysis сохранены как независимый эталон. CSV строятся через [запросы к mart](bi/reports/). Ограничения топ-10 и числа клиентов в городе применяются на этапе отчёта. В GitHub Actions результаты обоих способов сопоставляются по заголовкам, значениям и кратности строк.
 
 | Вопрос | Основной приём | Результат |
 |---|---|---|
@@ -34,7 +64,13 @@
 
 Проверено на PostgreSQL 17. Создайте **новую пустую базу** в UTF-8. Скрипты создают объекты в public. Для повторной загрузки используйте другую пустую базу. Каждый этап установки фиксируется отдельно.
 
-В pgAdmin откройте Query Tool в новой базе. По очереди выполните [01_schema.sql](database/01_schema.sql), [02_triggers.sql](database/02_triggers.sql), [03_demo.sql](database/03_demo.sql), затем [checks.sql](tests/checks.sql). После сообщения «Проверки пройдены» можно запускать любой файл из analysis.
+**Для уже заполненной учебной базы** без схем core и mart достаточно выполнить [04_analytics.sql](database/04_analytics.sql) один раз. Проверка:
+
+```sql
+SELECT * FROM mart.monthly_performance ORDER BY month_date;
+```
+
+В pgAdmin откройте Query Tool в новой базе. По очереди выполните [01_schema.sql](database/01_schema.sql), [02_triggers.sql](database/02_triggers.sql), [03_demo.sql](database/03_demo.sql), [04_analytics.sql](database/04_analytics.sql), затем [checks.sql](tests/checks.sql) и [marts.sql](tests/marts.sql). После сообщения «Проверки пройдены» можно запускать любой файл из analysis.
 
 В терминале с настроенным подключением PostgreSQL из корня проекта:
 
@@ -42,9 +78,13 @@
 createdb -E UTF8 brokerage_demo
 psql -X -d brokerage_demo -f setup.sql
 psql -X -d brokerage_demo -v ON_ERROR_STOP=1 -f tests/checks.sql
-psql -X -d brokerage_demo -f export.sql
+psql -X -d brokerage_demo -v ON_ERROR_STOP=1 -f refresh.sql -f tests/marts.sql -f export.sql
 python tests/exports.py
 ```
+
+После изменения данных выполните refresh.sql. Все семь витрин обновляются в одной транзакции с общим снимком. Обычный REFRESH может блокировать чтение до завершения. Расписание для статической выборки не требуется.
+
+Для дополнительной сверки создайте каталог reference в корне, выполните `psql -X -d brokerage_demo -f tests/reference.sql`, затем `python tests/compare.py`.
 
 Команды setup.sql и export.sql используют команды клиента psql. Экспорт перезаписывает восемь CSV в data. Для сверки CSV нужен Python 3 без дополнительных пакетов. [Проверки GitHub Actions](.github/workflows/check.yml) запускают проект в отдельной базе при push и pull request.
 

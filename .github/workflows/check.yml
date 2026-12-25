@@ -24,5 +24,7 @@ jobs:
       PGCLIENTENCODING: UTF8
     steps:
       - uses: actions/checkout@v4
-      - run: psql -X -v ON_ERROR_STOP=1 -f setup.sql -f tests/checks.sql -f export.sql
+      - run: mkdir -p reference
+      - run: psql -X -v ON_ERROR_STOP=1 -f setup.sql -f tests/checks.sql -f refresh.sql -f tests/marts.sql -f tests/reference.sql -f export.sql
       - run: python3 tests/exports.py
+      - run: python3 tests/compare.py
