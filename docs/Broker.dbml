@@ -1,0 +1,387 @@
+// Клиенты и география
+// Клиент связан с городом проживания. По городу определяются регион и страна. История налогового резидентства хранится отдельно от места проживания.
+Table countries [headercolor: #11645a] {
+  id bigint [pk, increment]
+  iso varchar(32) [not null, unique]
+  name text [not null]
+  Note: 'Страны'
+}
+
+Table regions [headercolor: #11645a] {
+  id bigint [pk, increment]
+  country_id bigint [not null]
+  name text [not null]
+  indexes {
+    (country_id,name) [unique]
+  }
+  Note: 'Регионы • UNIQUE (country_id,name)'
+}
+
+Table cities [headercolor: #11645a] {
+  id bigint [pk, increment]
+  region_id bigint [not null]
+  name text [not null]
+  locality_type text [not null]
+  official_code varchar(32) [unique]
+  Note: 'Населённые пункты'
+}
+
+Table clients [headercolor: #11645a] {
+  id bigint [pk, increment]
+  city_id bigint [not null]
+  surname text [not null]
+  given_name text [not null]
+  patronymic text
+  birth_date date [not null]
+  email text [not null, unique]
+  phone text [not null]
+  tax_number varchar(32) [unique]
+  Note: 'Клиенты'
+}
+
+Table tax_residencies [headercolor: #11645a] {
+  id bigint [pk, increment]
+  client_id bigint [not null]
+  country_id bigint [not null]
+  starts_on date [not null]
+  ends_on date
+  indexes {
+    (client_id,country_id,starts_on) [unique]
+  }
+  checks {
+    `ends_on >= starts_on`
+  }
+  Note: 'Резидентство • UNIQUE (client_id,country_id,starts_on) • CHECK (ends_on >= starts_on)'
+}
+
+// Счета и тарифы
+// Каждый счёт открывается по отдельному договору. Вид счёта различает обычный счёт и ИИС. При изменении ставки создаётся новая версия тарифа. Дата сделки определяет применяемую версию.
+Table account_types [headercolor: #2e5690] {
+  id bigint [pk, increment]
+  name text [not null, unique]
+  Note: 'Виды счетов'
+}
+
+Table accounts [headercolor: #2e5690] {
+  id bigint [pk, increment]
+  client_id bigint [not null]
+  contract_no text [not null, unique]
+  signed_on date [not null]
+  type_id bigint [not null]
+  account_no text [not null, unique]
+  opening_time timestamptz [not null]
+  closing_time timestamptz
+  checks {
+    `closing_time >= opening_time`
+  }
+  Note: 'Счета • CHECK (closing_time >= opening_time)'
+}
+
+Table tariffs [headercolor: #2e5690] {
+  id bigint [pk, increment]
+  name text [not null]
+  version int [not null]
+  fee_percent numeric(18,4) [not null]
+  indexes {
+    (name,version) [unique]
+  }
+  checks {
+    `fee_percent BETWEEN 0 AND 100`
+  }
+  Note: 'Тарифы • UNIQUE (name,version) • CHECK (fee_percent BETWEEN 0 AND 100)'
+}
+
+Table account_tariffs [headercolor: #2e5690] {
+  id bigint [pk, increment]
+  account_id bigint [not null]
+  tariff_id bigint [not null]
+  valid_from timestamptz [not null]
+  valid_until timestamptz
+  indexes {
+    (account_id,valid_from) [unique]
+  }
+  checks {
+    `valid_until > valid_from`
+  }
+  Note: 'История тарифов • UNIQUE (account_id,valid_from) • CHECK (valid_until > valid_from)'
+}
+
+// Рынок и цены
+// Один эмитент может выпустить несколько бумаг. Листинг задаёт площадку, тикер и лот. Один ISIN может торговаться на нескольких биржах. Цена закрытия и цена сделки выражены в рублях за единицу. Для облигаций используется полная денежная цена.
+Table industries [headercolor: #6c4291] {
+  id bigint [pk, increment]
+  name text [not null, unique]
+  Note: 'Отрасли'
+}
+
+Table issuers [headercolor: #6c4291] {
+  id bigint [pk, increment]
+  industry_id bigint [not null]
+  country_id bigint [not null]
+  legal_name text [not null]
+  Note: 'Эмитенты'
+}
+
+Table instrument_types [headercolor: #6c4291] {
+  id bigint [pk, increment]
+  name text [not null, unique]
+  Note: 'Виды бумаг'
+}
+
+Table exchanges [headercolor: #6c4291] {
+  id bigint [pk, increment]
+  code varchar(32) [not null, unique]
+  name text [not null]
+  Note: 'Биржи'
+}
+
+Table instruments [headercolor: #6c4291] {
+  id bigint [pk, increment]
+  issuer_id bigint [not null]
+  type_id bigint [not null]
+  name text [not null]
+  isin varchar(32) [not null, unique]
+  Note: 'Ценные бумаги'
+}
+
+Table bond_terms [headercolor: #6c4291] {
+  id bigint [pk, increment]
+  instrument_id bigint [not null, unique]
+  face_value numeric(18,4) [not null]
+  maturity_on date [not null]
+  coupon_description text
+  checks {
+    `face_value > 0`
+  }
+  Note: 'Условия облигации • CHECK (face_value > 0)'
+}
+
+Table listings [headercolor: #6c4291] {
+  id bigint [pk, increment]
+  instrument_id bigint [not null]
+  exchange_id bigint [not null]
+  ticker varchar(32) [not null]
+  lot_size int [not null]
+  indexes {
+    (exchange_id,ticker) [unique]
+  }
+  checks {
+    `lot_size > 0`
+  }
+  Note: 'Листинги • UNIQUE (exchange_id,ticker) • CHECK (lot_size > 0)'
+}
+
+Table quotes [headercolor: #6c4291] {
+  id bigint [pk, increment]
+  listing_id bigint [not null]
+  quote_date date [not null]
+  close_price numeric(18,4) [not null]
+  indexes {
+    (listing_id,quote_date) [unique]
+  }
+  checks {
+    `close_price > 0`
+  }
+  Note: 'Котировки • UNIQUE (listing_id,quote_date) • CHECK (close_price > 0)'
+}
+
+// Заявки и сделки
+// Клиент задаёт количество в штуках. Для рыночной заявки лимит пуст. Одна заявка допускает несколько исполнений. Лимит расходов на покупку включает комиссию. Статус определяется последним событием по номеру. Пополнение положительно, вывод отрицателен.
+Table cash_operations [headercolor: #245a86] {
+  id bigint [pk, increment]
+  account_id bigint [not null]
+  amount numeric(18,4) [not null]
+  operation_time timestamptz [not null]
+  checks {
+    `amount <> 0`
+  }
+  Note: 'Ввод и вывод • CHECK (amount <> 0)'
+}
+
+Table orders [headercolor: #245a86] {
+  id bigint [pk, increment]
+  account_id bigint [not null]
+  listing_id bigint [not null]
+  is_buy boolean [not null]
+  quantity int [not null]
+  limit_price numeric(18,4)
+  cash_cap numeric(18,4)
+  order_time timestamptz [not null]
+  expiry_time timestamptz
+  order_ref text [not null, unique]
+  checks {
+    `quantity > 0 AND (limit_price IS NULL OR limit_price > 0) AND (expiry_time IS NULL OR expiry_time > order_time) AND ((is_buy AND cash_cap IS NOT NULL AND cash_cap > 0) OR (NOT is_buy AND cash_cap IS NULL))`
+  }
+  Note: 'Заявки • CHECK (quantity > 0 AND (limit_price IS NULL OR limit_price > 0) AND (expiry_time IS NULL OR expiry_time > order_time) AND ((is_buy AND cash_cap IS NOT NULL AND cash_cap > 0) OR (NOT is_buy AND cash_cap IS NULL)))'
+}
+
+Table order_statuses [headercolor: #245a86] {
+  id bigint [pk, increment]
+  code varchar(32) [not null, unique]
+  name text [not null, unique]
+  is_final boolean [not null]
+  requires_reason boolean [not null]
+  Note: 'Статусы заявки'
+}
+
+Table order_events [headercolor: #245a86] {
+  id bigint [pk, increment]
+  order_id bigint [not null]
+  seq int [not null]
+  status_id bigint [not null]
+  event_time timestamptz [not null]
+  reason text
+  indexes {
+    (order_id,seq) [unique]
+  }
+  Note: 'История заявки • UNIQUE (order_id,seq)'
+}
+
+Table trades [headercolor: #245a86] {
+  id bigint [pk, increment]
+  order_id bigint [not null]
+  quantity int [not null]
+  price numeric(18,4) [not null]
+  fee numeric(18,4) [not null]
+  trade_time timestamptz [not null]
+  execution_ref text [not null, unique]
+  checks {
+    `quantity > 0 AND price > 0 AND fee >= 0`
+  }
+  Note: 'Сделки • CHECK (quantity > 0 AND price > 0 AND fee >= 0)'
+}
+
+// Выплаты и налоги
+// Выплата хранит сумму до налога и число бумаг. Полное погашение возвращает номинал и списывает бумаги. Для расчёта налога выбирается последняя версия, для движения денег учитываются операции всех версий. Удержание отрицательно, возврат положителен.
+Table income_types [headercolor: #216552] {
+  id bigint [pk, increment]
+  code varchar(32) [not null, unique]
+  name text [not null, unique]
+  reduces_position boolean [not null]
+  Note: 'Виды выплат'
+}
+
+Table income_events [headercolor: #216552] {
+  id bigint [pk, increment]
+  instrument_id bigint [not null]
+  type_id bigint [not null]
+  record_on date [not null]
+  amount_per_unit numeric(18,4) [not null]
+  indexes {
+    (instrument_id,type_id,record_on) [unique]
+  }
+  checks {
+    `amount_per_unit > 0`
+  }
+  Note: 'События по бумаге • UNIQUE (instrument_id,type_id,record_on) • CHECK (amount_per_unit > 0)'
+}
+
+Table payouts [headercolor: #216552] {
+  id bigint [pk, increment]
+  account_id bigint [not null]
+  event_id bigint [not null]
+  units int [not null]
+  gross_amount numeric(18,4) [not null]
+  payment_time timestamptz [not null]
+  indexes {
+    (account_id,event_id) [unique]
+  }
+  checks {
+    `units > 0 AND gross_amount > 0`
+  }
+  Note: 'Выплаты • UNIQUE (account_id,event_id) • CHECK (units > 0 AND gross_amount > 0)'
+}
+
+Table tax_categories [headercolor: #216552] {
+  id bigint [pk, increment]
+  code varchar(32) [not null, unique]
+  name text [not null, unique]
+  Note: 'Категории дохода'
+}
+
+Table tax_lines [headercolor: #216552] {
+  id bigint [pk, increment]
+  account_id bigint [not null]
+  tax_year int [not null]
+  category_id bigint [not null]
+  version int [not null]
+  calculation_time timestamptz [not null]
+  taxable_base numeric(18,4) [not null]
+  assessed_amount numeric(18,4) [not null]
+  indexes {
+    (account_id,tax_year,category_id,version) [unique]
+  }
+  checks {
+    `taxable_base >= 0 AND assessed_amount >= 0`
+  }
+  Note: 'Налоговый расчёт • UNIQUE (account_id,tax_year,category_id,version) • CHECK (taxable_base >= 0 AND assessed_amount >= 0)'
+}
+
+Table tax_operations [headercolor: #216552] {
+  id bigint [pk, increment]
+  line_id bigint [not null]
+  amount numeric(18,4) [not null]
+  operation_time timestamptz [not null]
+  checks {
+    `amount <> 0`
+  }
+  Note: 'Удержания и возвраты • CHECK (amount <> 0)'
+}
+
+// Справки и отчёты
+// Клиент заказывает документ по одному счёту и периоду. Запрос ожидает обработки, пока не заполнено время завершения. При завершении указывается либо текст отчёта, либо причина отказа.
+Table document_types [headercolor: #156676] {
+  id bigint [pk, increment]
+  name text [not null, unique]
+  Note: 'Виды документов'
+}
+
+Table report_requests [headercolor: #156676] {
+  id bigint [pk, increment]
+  account_id bigint [not null]
+  type_id bigint [not null]
+  from_date date [not null]
+  to_date date [not null]
+  request_time timestamptz [not null]
+  file_path text [unique]
+  completion_time timestamptz
+  rejection_reason text
+  checks {
+    `to_date >= from_date`
+    `((completion_time IS NULL AND report_content IS NULL AND rejection_reason IS NULL) OR (completion_time >= request_time AND completion_time IS NOT NULL AND (report_content IS NULL) <> (rejection_reason IS NULL)))`
+  }
+  Note: 'Заказы отчётов • CHECK (to_date >= from_date AND ((completion_time IS NULL AND report_content IS NULL AND rejection_reason IS NULL) OR (completion_time >= request_time AND completion_time IS NOT NULL AND (report_content IS NULL) <> (rejection_reason IS NULL))))'
+}
+
+Ref: regions.country_id > countries.id
+Ref: cities.region_id > regions.id
+Ref: clients.city_id > cities.id
+Ref: tax_residencies.client_id > clients.id
+Ref: tax_residencies.country_id > countries.id
+Ref: accounts.client_id > clients.id
+Ref: accounts.type_id > account_types.id
+Ref: account_tariffs.account_id > accounts.id
+Ref: account_tariffs.tariff_id > tariffs.id
+Ref: issuers.industry_id > industries.id
+Ref: issuers.country_id > countries.id
+Ref: instruments.issuer_id > issuers.id
+Ref: instruments.type_id > instrument_types.id
+Ref: instruments.id - bond_terms.instrument_id
+Ref: listings.instrument_id > instruments.id
+Ref: listings.exchange_id > exchanges.id
+Ref: quotes.listing_id > listings.id
+Ref: cash_operations.account_id > accounts.id
+Ref: orders.account_id > accounts.id
+Ref: orders.listing_id > listings.id
+Ref: order_events.order_id > orders.id
+Ref: order_events.status_id > order_statuses.id
+Ref: trades.order_id > orders.id
+Ref: income_events.instrument_id > instruments.id
+Ref: income_events.type_id > income_types.id
+Ref: payouts.account_id > accounts.id
+Ref: payouts.event_id > income_events.id
+Ref: tax_lines.account_id > accounts.id
+Ref: tax_lines.category_id > tax_categories.id
+Ref: tax_operations.line_id > tax_lines.id
+Ref: report_requests.account_id > accounts.id
+Ref: report_requests.type_id > document_types.id

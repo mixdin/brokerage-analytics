@@ -1,0 +1,12 @@
+.env
+.env.*
+*.log
+*.dump
+*.backup
+*.twbr
+*.hyper
+*.twbx
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
